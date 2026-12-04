@@ -41,8 +41,8 @@ export default function VerifyScreen() {
   };
   const submitCard = async () => {
     if (!file) return Alert.alert(t('idCardRequired'));
-    try { setBusy(true); await uploadIdCard(id, { uri: file.uri, name: file.name, mimeType: file.mimeType || 'application/octet-stream' }); setStep(2); }
-    catch (e) { Alert.alert(t('actionImpossible'), e instanceof Error ? e.message : t('requestFailed')); }
+    try { setBusy(true); await uploadIdCard(id, { uri: file.uri, name: file.name, mimeType: file.mimeType || 'application/octet-stream', webFile: file.file }); setStep(2); }
+    catch (e) { console.error('[VerifyAccount] Échec de l’envoi de la carte d’identité', e); Alert.alert(t('actionImpossible'), e instanceof Error ? e.message : t('requestFailed')); }
     finally { setBusy(false); }
   };
   const activate = async () => {

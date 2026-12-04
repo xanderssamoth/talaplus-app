@@ -1,5 +1,6 @@
 import i18n from '@/i18n';
 import * as SecureStore from 'expo-secure-store';
+import { File as ExpoFile, UploadType } from 'expo-file-system';
 
 export const API_BASE_URL = 'https://admin.talaplus.tv/api';
 
@@ -134,6 +135,18 @@ function getErrorMessage(body: ApiResponse<unknown> | null, fallback: string) {
   return formatErrors(body?.errors) ?? formatMessage(body?.message) ?? fallback;
 }
 
+function serializeError(error: unknown) {
+  if (!error || typeof error !== 'object') return String(error);
+  const value = error as Error & { code?: unknown; cause?: unknown };
+  return {
+    name: value.name,
+    message: value.message,
+    code: value.code,
+    cause: value.cause instanceof Error ? value.cause.message : value.cause,
+    stack: value.stack,
+  };
+}
+
 function extractToken(...sources: unknown[]): string | undefined {
   for (const source of sources) {
     if (!source || typeof source !== 'object') continue;
@@ -173,6 +186,8 @@ function normalizeUser(payload: unknown, token?: string): AppUser {
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}) {
   let response: Response;
+  const method = (init.method ?? 'GET').toUpperCase();
+  const url = `${API_BASE_URL}${path}`;
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
@@ -183,26 +198,116 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}) {
   else if (currentUser?.token) headers.set('Authorization', `Bearer ${currentUser.token}`);
 
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(url, {
       credentials: 'include',
       ...init,
       headers,
     });
-  } catch {
+  } catch (error) {
+    console.error(`[API] ${method} ${path} — erreur réseau`, {
+      url,
+      error: serializeError(error),
+    });
     throw new ApiError('Impossible de joindre le serveur. Verifie ta connexion internet.');
   }
 
   const contentType = response.headers.get('content-type') ?? '';
-  const body = contentType.includes('application/json')
-    ? ((await response.json()) as ApiResponse<T>)
-    : null;
+  let body: ApiResponse<T> | null = null;
+  let rawBody = '';
+  try {
+    if (contentType.includes('application/json')) body = (await response.json()) as ApiResponse<T>;
+    else rawBody = await response.text();
+  } catch (error) {
+    console.error(`[API] ${method} ${path} — réponse illisible`, {
+      url,
+      status: response.status,
+      contentType,
+      error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : error,
+    });
+    throw new ApiError('La réponse du serveur est invalide.', response.status);
+  }
 
   if (!response.ok || body?.success === false) {
-    throw new ApiError(getErrorMessage(body, 'La requ\u00eate a \u00e9chou\u00e9.'), response.status);
+    const message = getErrorMessage(body, 'La requ\u00eate a \u00e9chou\u00e9.');
+    console.error(`[API] ${method} ${path} — requête refusée`, {
+      url,
+      status: response.status,
+      message,
+      response: body ?? rawBody.slice(0, 2000),
+    });
+    throw new ApiError(message, response.status);
   }
 
   if (!body) {
+    console.error(`[API] ${method} ${path} — réponse non JSON`, {
+      url,
+      status: response.status,
+      contentType,
+      response: rawBody.slice(0, 2000),
+    });
     throw new ApiError('La r\u00e9ponse du serveur est invalide.', response.status);
+  }
+
+  return body;
+}
+
+export async function apiUpload<T>(
+  path: string,
+  file: { uri: string; mimeType?: string },
+  options: { fieldName: string; parameters?: Record<string, string> },
+) {
+  const method = 'POST';
+  const url = `${API_BASE_URL}${path}`;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-localization': i18n.language || 'fr',
+  };
+  if (currentUser?.token) headers.Authorization = `Bearer ${currentUser.token}`;
+
+  let result;
+  try {
+    const localFile = new ExpoFile(file.uri);
+    if (!localFile.exists) throw new Error('Le fichier local sélectionné est introuvable.');
+    result = await localFile.upload(url, {
+      httpMethod: method,
+      uploadType: UploadType.MULTIPART,
+      fieldName: options.fieldName,
+      mimeType: file.mimeType,
+      parameters: options.parameters,
+      headers,
+      sessionType: 'foreground',
+    });
+  } catch (error) {
+    console.error(`[API upload] ${method} ${path} — échec natif`, {
+      url,
+      file: { scheme: file.uri.split(':', 1)[0], mimeType: file.mimeType },
+      error: serializeError(error),
+    });
+    throw new ApiError('Impossible d’envoyer le fichier au serveur. Réessayez ou choisissez un autre fichier.');
+  }
+
+  let body: ApiResponse<T>;
+  try {
+    body = result.body ? JSON.parse(result.body) as ApiResponse<T> : {};
+  } catch (error) {
+    console.error(`[API upload] ${method} ${path} — réponse illisible`, {
+      url,
+      status: result.status,
+      response: result.body.slice(0, 2000),
+      error: serializeError(error),
+    });
+    throw new ApiError('La réponse du serveur est invalide.', result.status);
+  }
+
+  if (result.status < 200 || result.status >= 300 || body.success === false) {
+    const message = getErrorMessage(body, 'L’envoi du fichier a échoué.');
+    console.error(`[API upload] ${method} ${path} — requête refusée`, {
+      url,
+      status: result.status,
+      message,
+      response: body,
+    });
+    throw new ApiError(message, result.status);
   }
 
   return body;

@@ -1,4 +1,4 @@
-import { apiRequest, getCurrentUser, updateCurrentUser } from '@/lib/session';
+import { apiRequest, apiUpload, getCurrentUser, updateCurrentUser } from '@/lib/session';
 import { ApiMedia, ApiPost, ApiProduct, normalizeMedia, normalizePost, normalizeProduct } from '@/lib/api';
 
 type Raw = Record<string, any>;
@@ -79,12 +79,20 @@ export async function uploadAvatar(id: string, avatarBase64: string) {
   await apiRequest<unknown>(`${userPath(id)}/avatar`, { method: 'PATCH', body: JSON.stringify({ avatar_base64: avatarBase64 }) });
   return fetchProfile(id);
 }
-export function uploadIdCard(id: string, file: { uri: string; name: string; mimeType: string }) {
-  const form = new FormData();
-  form.append('file_type', 'id_card');
-  form.append('file_description', "Carte d'identité pour la vérification du compte TALA+");
-  form.append('files[]', { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
-  return apiRequest(`${userPath(id)}/file`, { method: 'POST', body: form });
+export function uploadIdCard(id: string, file: { uri: string; name: string; mimeType: string; webFile?: Blob }) {
+  const path = `${userPath(id)}/file`;
+  const description = "Carte d'identité pour la vérification du compte TALA+";
+  if (file.webFile) {
+    const form = new FormData();
+    form.append('file_type', 'id_card');
+    form.append('file_description', description);
+    form.append('files[]', file.webFile, file.name);
+    return apiRequest(path, { method: 'POST', body: form });
+  }
+  return apiUpload(path, { uri: file.uri, mimeType: file.mimeType }, {
+    fieldName: 'files[]',
+    parameters: { file_type: 'id_card', file_description: description },
+  });
 }
 export async function activatePremium(id: string, months: number, type: 1 | 2, channel: string, phone?: string) {
   const response = await apiRequest<unknown>(`${userPath(id)}/premium/activate`, { method: 'POST', body: JSON.stringify({ months, type, channel, ...(type === 1 ? { phone: phone?.trim() } : {}) }) });
