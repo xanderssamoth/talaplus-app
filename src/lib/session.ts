@@ -1,6 +1,5 @@
 import i18n from '@/i18n';
 import * as SecureStore from 'expo-secure-store';
-import { File as ExpoFile, UploadType } from 'expo-file-system';
 
 export const API_BASE_URL = 'https://admin.talaplus.tv/api';
 
@@ -191,8 +190,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}) {
   const isFormData = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
-  if (!isFormData) headers.set('Content-Type', 'application/json');
-  else headers.delete('Content-Type');
+  if (isFormData) headers.delete('Content-Type');
+  else if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   headers.set('X-localization', i18n.language || 'fr');
   if (path === '/v1/user/login') headers.delete('Authorization');
   else if (currentUser?.token) headers.set('Authorization', `Bearer ${currentUser.token}`);
@@ -253,64 +252,69 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}) {
 
 export async function apiUpload<T>(
   path: string,
-  file: { uri: string; mimeType?: string },
+  file: { uri: string; name: string; mimeType?: string },
   options: { fieldName: string; parameters?: Record<string, string> },
 ) {
   const method = 'POST';
   const url = `${API_BASE_URL}${path}`;
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    'X-localization': i18n.language || 'fr',
-  };
-  if (currentUser?.token) headers.Authorization = `Bearer ${currentUser.token}`;
+  const form = new FormData();
+  Object.entries(options.parameters ?? {}).forEach(([key, value]) => form.append(key, value));
+  form.append(options.fieldName, {
+    uri: file.uri,
+    name: file.name,
+    type: file.mimeType || 'application/octet-stream',
+  } as unknown as Blob);
 
-  let result;
-  try {
-    const localFile = new ExpoFile(file.uri);
-    if (!localFile.exists) throw new Error('Le fichier local sélectionné est introuvable.');
-    result = await localFile.upload(url, {
-      httpMethod: method,
-      uploadType: UploadType.MULTIPART,
-      fieldName: options.fieldName,
-      mimeType: file.mimeType,
-      parameters: options.parameters,
-      headers,
-      sessionType: 'foreground',
-    });
-  } catch (error) {
-    console.error(`[API upload] ${method} ${path} — échec natif`, {
-      url,
-      file: { scheme: file.uri.split(':', 1)[0], mimeType: file.mimeType },
-      error: serializeError(error),
-    });
-    throw new ApiError('Impossible d’envoyer le fichier au serveur. Réessayez ou choisissez un autre fichier.');
-  }
+  return new Promise<ApiResponse<T>>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.timeout = 120_000;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('X-localization', i18n.language || 'fr');
+    if (currentUser?.token) xhr.setRequestHeader('Authorization', `Bearer ${currentUser.token}`);
 
-  let body: ApiResponse<T>;
-  try {
-    body = result.body ? JSON.parse(result.body) as ApiResponse<T> : {};
-  } catch (error) {
-    console.error(`[API upload] ${method} ${path} — réponse illisible`, {
-      url,
-      status: result.status,
-      response: result.body.slice(0, 2000),
-      error: serializeError(error),
-    });
-    throw new ApiError('La réponse du serveur est invalide.', result.status);
-  }
+    xhr.onload = () => {
+      let body: ApiResponse<T>;
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) as ApiResponse<T> : {};
+      } catch (error) {
+        console.error(`[API upload] ${method} ${path} — réponse illisible`, {
+          status: xhr.status,
+          response: xhr.responseText?.slice(0, 2000),
+          error: serializeError(error),
+        });
+        reject(new ApiError('La réponse du serveur est invalide.', xhr.status));
+        return;
+      }
 
-  if (result.status < 200 || result.status >= 300 || body.success === false) {
-    const message = getErrorMessage(body, 'L’envoi du fichier a échoué.');
-    console.error(`[API upload] ${method} ${path} — requête refusée`, {
-      url,
-      status: result.status,
-      message,
-      response: body,
-    });
-    throw new ApiError(message, result.status);
-  }
+      if (xhr.status < 200 || xhr.status >= 300 || body.success === false) {
+        const message = getErrorMessage(body, 'L’envoi du fichier a échoué.');
+        console.error(`[API upload] ${method} ${path} — requête refusée`, {
+          status: xhr.status,
+          message,
+          response: body,
+        });
+        reject(new ApiError(message, xhr.status));
+        return;
+      }
+      resolve(body);
+    };
 
-  return body;
+    const rejectTransport = (kind: string) => {
+      console.error(`[API upload] ${method} ${path} — ${kind}`, {
+        status: xhr.status,
+        readyState: xhr.readyState,
+        file: { scheme: file.uri.split(':', 1)[0], name: file.name, mimeType: file.mimeType },
+      });
+      reject(new ApiError(kind === 'délai dépassé'
+        ? 'L’envoi du fichier a pris trop de temps. Réessayez.'
+        : 'Impossible d’envoyer le fichier au serveur. Réessayez ou choisissez un autre fichier.'));
+    };
+    xhr.onerror = () => rejectTransport('erreur réseau native');
+    xhr.ontimeout = () => rejectTransport('délai dépassé');
+    xhr.onabort = () => rejectTransport('envoi annulé');
+    xhr.send(form);
+  });
 }
 
 export async function signIn(identifier: string, password: string) {

@@ -81,16 +81,16 @@ export async function uploadAvatar(id: string, avatarBase64: string) {
 }
 export function uploadIdCard(id: string, file: { uri: string; name: string; mimeType: string; webFile?: Blob }) {
   const path = `${userPath(id)}/file`;
-  const description = "Carte d'identité pour la vérification du compte TALA+";
+  const description = "Carte d'identité du membre.";
   if (file.webFile) {
     const form = new FormData();
     form.append('file_type', 'id_card');
     form.append('file_description', description);
-    form.append('files[]', file.webFile, file.name);
+    form.append('files[0]', file.webFile, file.name);
     return apiRequest(path, { method: 'POST', body: form });
   }
-  return apiUpload(path, { uri: file.uri, mimeType: file.mimeType }, {
-    fieldName: 'files[]',
+  return apiUpload(path, { uri: file.uri, name: file.name, mimeType: file.mimeType }, {
+    fieldName: 'files[0]',
     parameters: { file_type: 'id_card', file_description: description },
   });
 }
