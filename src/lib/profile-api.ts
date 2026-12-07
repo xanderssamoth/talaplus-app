@@ -53,8 +53,54 @@ export const fetchWatchlist = async (id: string): Promise<ApiMedia[]> => (await 
 export const fetchWatchlistCount = async (id: string) => (await fetchList(`${userPath(id)}/watchlist`)).count;
 export const fetchPayments = (id: string) => fetchList(`${userPath(id)}/payments`);
 export const fetchEarningStats = async (id: string) => object((await apiRequest<unknown>(`${userPath(id)}/earning-stats`)).data);
-export const fetchPremiumPricing = async () => (await fetchList('/v1/user/premium/pricing')).items;
+export type PremiumPlan = {
+  pricingId: number;
+  name: string;
+  duration: 1 | 3 | 6 | 12;
+  price: number;
+  currency: string;
+};
+
+export async function fetchPremiumPricing(): Promise<PremiumPlan[]> {
+  const response = await apiRequest<unknown>('/v1/user/premium/pricing');
+  const data = response.data;
+  const values = Array.isArray(data) ? data : Object.values(object(data));
+
+  return values
+    .map(object)
+    .map(item => ({
+      pricingId: Number(item.pricing_id ?? item.id ?? 0),
+      name: string(item.name ?? item.pricing_name),
+      duration: Number(item.duration) as PremiumPlan['duration'],
+      price: Number(item.price ?? item.pricing_cost ?? 0),
+      currency: string(item.currency || 'USD'),
+    }))
+    .filter(item => item.pricingId > 0 && [1, 3, 6, 12].includes(item.duration))
+    .sort((first, second) => first.duration - second.duration);
+}
 export const fetchIdCard = async () => (await apiRequest<unknown>('/v1/user/me/id-card')).data;
+
+function containsIdCard(value: unknown, depth = 0): boolean {
+  if (value == null || depth > 5) return false;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value === 'number') return value > 0;
+  if (Array.isArray(value)) return value.some(item => containsIdCard(item, depth + 1));
+
+  const source = object(value);
+  for (const key of ['has_id_card', 'hasIdCard', 'exists', 'uploaded']) {
+    if (key in source) return source[key] === true || source[key] === 1 || source[key] === '1';
+  }
+  if (string(source.file_type ?? source.fileType).toLowerCase() === 'id_card') return true;
+  if (source.id ?? source.file_id ?? source.fileId ?? source.file_url ?? source.fileUrl ?? source.file_path ?? source.path ?? source.url) return true;
+
+  return ['id_card', 'idCard', 'file', 'files', 'item', 'items', 'result', 'results', 'data']
+    .some(key => key in source && containsIdCard(source[key], depth + 1));
+}
+
+export async function hasIdCard() {
+  return containsIdCard(await fetchIdCard());
+}
 
 export type ChildInvitation = { id: string; status: string; parent: Profile };
 function childInvitation(value: unknown): ChildInvitation {
