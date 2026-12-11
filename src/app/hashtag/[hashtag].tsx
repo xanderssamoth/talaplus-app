@@ -9,6 +9,8 @@ import LoadingState from '@/components/LoadingState';
 import PostMediaCarousel from '@/components/PostMediaCarousel';
 import { colors } from '@/constants/theme';
 import MediaCover from '@/components/MediaCover';
+import MediaListProgress from '@/components/MediaListProgress';
+import MediaListCover from '@/components/MediaListCover';
 import LiveVerifiedMark from '@/components/LiveVerifiedMark';
 import { ApiMedia, ApiPost, getHashtagEntities } from '@/lib/api';
 
@@ -89,9 +91,9 @@ function TabButton({ label, active, onPress }: { label: string; active: boolean;
 function MediaCard({ media }: { media: ApiMedia }) {
   return (
     <Pressable style={styles.mediaCard} onPress={() => router.push(`/mediaDetails/${media.id}`)}>
-      <MediaCover uri={media.thumbnail} isAudio={media.isAudio} style={styles.mediaImage} />
+      <MediaListCover media={media} style={styles.mediaImage} />
       <Text style={styles.mediaTitle} numberOfLines={2}>{media.title}</Text>
-      {!!media.category && <Text style={styles.mediaMeta} numberOfLines={1}>{media.category}</Text>}
+      <MediaListProgress media={media} />
     </Pressable>
   );
 }

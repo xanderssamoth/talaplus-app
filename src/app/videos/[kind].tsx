@@ -8,6 +8,8 @@ import EmptyState from '@/components/EmptyState';
 import LoadingState from '@/components/LoadingState';
 import { colors } from '@/constants/theme';
 import MediaCover from '@/components/MediaCover';
+import MediaListProgress from '@/components/MediaListProgress';
+import MediaListCover from '@/components/MediaListCover';
 import { ApiMedia, getMediaByType, getPopularMedia, getRecentMedia } from '@/lib/api';
 
 export default function VideosListScreen() {
@@ -62,24 +64,9 @@ export default function VideosListScreen() {
         onEndReachedThreshold={0.4}
         ListEmptyComponent={loading ? <LoadingState /> : <EmptyState title={t('noVideoTitle')} body={t('noVideosBody')} />}
         ListFooterComponent={loading && items.length ? <LoadingState compact /> : undefined}
-        renderItem={({ item, index }) => kind === 'popular' ? <RankedMedia media={item} rank={index + 1} /> : <MediaRow media={item} />}
+        renderItem={({ item }) => <MediaRow media={item} />}
       />
     </SafeAreaView>
-  );
-}
-
-function RankedMedia({ media, rank }: { media: ApiMedia; rank: number }) {
-  const { t } = useTranslation();
-
-  return (
-    <Pressable style={styles.rankedCard} onPress={() => router.push(`/mediaDetails/${media.id}`)}>
-      <MediaCover uri={media.thumbnail} isAudio={media.isAudio} style={styles.rankedImage} />
-      <Text style={styles.rank}>{rank}</Text>
-      <View style={styles.rankedBody}>
-        <Text style={styles.mediaTitle} numberOfLines={2}>{media.title}</Text>
-        <Text style={styles.mediaMeta}>{media.type ? channelLabel(media.type, t) : 'TALA+'}</Text>
-      </View>
-    </Pressable>
   );
 }
 
@@ -88,10 +75,10 @@ function MediaRow({ media }: { media: ApiMedia }) {
 
   return (
     <Pressable style={styles.mediaRow} onPress={() => router.push(`/mediaDetails/${media.id}`)}>
-      <MediaCover uri={media.thumbnail} isAudio={media.isAudio} style={styles.mediaImage} />
+      <MediaListCover media={media} style={styles.mediaImage} />
       <View style={styles.mediaBody}>
         <Text style={styles.mediaTitle} numberOfLines={2}>{media.title}</Text>
-        <Text style={styles.mediaMeta}>{media.category || (media.type ? channelLabel(media.type, t) : 'TALA+')}</Text>
+        <MediaListProgress media={media} />
       </View>
       <FontAwesome name="play-circle" size={28} color={colors.text} />
     </Pressable>

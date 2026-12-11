@@ -3,6 +3,9 @@ import { getCurrentUser } from '@/lib/session';
 import i18n from '@/i18n';
 
 export type ApiMedia = {
+  plays?: number;
+  watchedSeconds?: number;
+  percentage?: number;
   id: string;
   title: string;
   description: string;
@@ -433,7 +436,7 @@ function withCurrentUser(params: Record<string, string | number | undefined> = {
 export function normalizeMedia(item: unknown): ApiMedia {
   const root = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
   const source = pickObject(root, ['media']) ?? root;
-  const progress = pickObject(root, ['progress']);
+  const progress = pickObject(root, ['progress']) ?? pickObject(source, ['progress']);
   const user = pickObject(source, ['user', 'author', 'publisher']);
   const categories = normalizeCategories(source.categories ?? source.category_media);
 
@@ -441,16 +444,19 @@ export function normalizeMedia(item: unknown): ApiMedia {
     id: pickString(source, ['id', 'uuid'], `${Date.now()}`),
     title: pickLocalizedString(source, ['media_title', 'title', 'name'], 'Sans titre'),
     description: pickLocalizedString(source, ['media_description', 'description', 'body', 'content', 'caption']),
-    thumbnail: pickImage(source),
+    thumbnail: pickString(source, ['cover_url', 'cover']) || pickImage(source),
     videoUrl: pickVideo(source),
     type: pickString(source, ['type', 'media_type']),
     category: pickLocalizedString(pickObject(source, ['category']) ?? source, ['category_name', 'name']),
     createdAt: pickString(source, ['created_at', 'createdAt']),
     belongsTo: pickString(source, ['belongs_to', 'belongsTo']),
     author: pickString(source, ['author_names', 'author']),
-    likes: pickNumber(source, ['likes', 'like_count', 'reactions_count']),
+    likes: pickNumber(source, ['likes_count', 'likes', 'like_count', 'reactions_count']),
+    plays: pickNumber(source, ['media_plays_count', 'plays_count', 'play_count', 'plays']),
+    watchedSeconds: pickNumber(progress ?? {}, ['watched_seconds']),
+    percentage: pickNumber(progress ?? {}, ['percentage']),
     duration: pickNumber(source, ['media_length', 'duration', 'length']),
-    views: pickNumber(progress ?? source, ['views', 'view_count', 'progress_count']),
+    views: pickNumber(source, ['media_views_count', 'views_count', 'views', 'view_count']) || pickNumber(progress ?? {}, ['views', 'view_count', 'progress_count']),
     isInWatchlist: pickBoolean(progress ?? source, ['is_in_watchlist', 'isInWatchlist', 'in_watchlist']),
     isLiked: pickBoolean(progress ?? source, ['is_liked', 'liked', 'has_liked']),
     userId: user ? pickString(user, ['id', 'user_id']) : pickString(source, ['user_id']),
@@ -857,6 +863,29 @@ async function list<T>(path: string, normalize: (item: unknown, index: number) =
     lastPage: response.lastPage ?? 1,
     count: response.count ?? items.length,
   };
+}
+
+export function getPlaybackFeed(page: number) {
+  return list(withQuery('/v1/media', withCurrentUser({ page })), normalizeMedia);
+}
+
+export async function getMediaGifts() {
+  const { data } = await apiRequest<unknown>('/v1/pricing/reason/gift_sent');
+  return asArray(data).map(value => {
+    const item = value as Record<string, unknown>;
+    return {
+      id: pickNumber(item, ['id', 'pricing_id']),
+      name: pickLocalizedString(item, ['pricing_name', 'name']),
+      assetNames: [item.pricing_name, item.name].flatMap(value => value && typeof value === 'object' ? Object.values(value) : [value]).filter((value): value is string => typeof value === 'string'),
+    };
+  }).filter(item => item.id > 0);
+}
+
+export function sendMediaGift(mediaId: string, pricingId: number, quantity: number) {
+  return apiRequest(`/v1/media/${encodeURIComponent(mediaId)}/gift`, {
+    method: 'POST',
+    body: JSON.stringify({ pricing_id: pricingId, quantity }),
+  });
 }
 
 export function getPopularMedia(page?: number) {
@@ -1279,12 +1308,13 @@ export function unfollowUser(userId: string) {
   }), { method: 'DELETE' });
 }
 
-export function saveMediaProgress(mediaId: string, percentage: number) {
+export function saveMediaProgress(mediaId: string, percentage: number, watchedSeconds = 0) {
   const user = getCurrentUser();
-  return apiRequest('/v1/media/progress', {
+  return apiRequest('/v1/media-progress', {
     method: 'POST',
     body: JSON.stringify({
       media_id: mediaId,
+      watched_seconds: Math.max(0, Math.floor(watchedSeconds)),
       percentage: Math.max(0, Math.min(Math.round(percentage), 100)),
       user_id: user.id,
     }),

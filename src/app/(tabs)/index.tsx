@@ -11,6 +11,7 @@ import LoadingState from '@/components/LoadingState';
 import PostMediaCarousel from '@/components/PostMediaCarousel';
 import SectionTitle from '@/components/SectionTitle';
 import MediaCover from '@/components/MediaCover';
+import MediaListCover from '@/components/MediaListCover';
 import ShareSheet from '@/components/ShareSheet';
 import PostIdentity from '@/components/PostIdentity';
 import { colors } from '@/constants/theme';
@@ -47,7 +48,7 @@ export default function HomeScreen() {
     loadHome();
   }, []);
 
-  const hero = popular[0] ?? recent[0];
+  const hero = popular.find(item => !item.isAudio) ?? recent.find(item => !item.isAudio);
 
   return (
     <>
@@ -130,7 +131,7 @@ export default function HomeScreen() {
 function MediaTile({ media }: { media: ApiMedia }) {
   return (
     <Pressable style={styles.mediaTile} onPress={() => router.push(`/mediaDetails/${media.id}`)}>
-      <MediaCover uri={media.thumbnail} isAudio={media.isAudio} style={styles.mediaImage} />
+      <MediaListCover media={media} style={styles.mediaImage} />
       <Text style={styles.mediaTitle} numberOfLines={1}>{media.title}</Text>
     </Pressable>
   );
@@ -263,7 +264,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 16, paddingBottom: 96 },
   hero: { height: 250, overflow: 'hidden', borderRadius: 8, marginTop: 8, backgroundColor: colors.panel },
-  heroImage: { borderRadius: 8 },
+  heroImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
   heroShade: { flex: 1, justifyContent: 'flex-end', padding: 16, backgroundColor: 'rgba(0,0,0,0.34)' },
   heroTitle: { color: colors.text, fontSize: 27, fontWeight: '900' },
   heroSubtitle: { color: colors.text, fontSize: 13, lineHeight: 18, marginTop: 4, maxWidth: 280 },

@@ -9,6 +9,8 @@ import LoadingState from '@/components/LoadingState';
 import SectionTitle from '@/components/SectionTitle';
 import { colors } from '@/constants/theme';
 import MediaCover from '@/components/MediaCover';
+import MediaListProgress from '@/components/MediaListProgress';
+import MediaListCover from '@/components/MediaListCover';
 import { ApiMedia, getMediaByFlag, getMediaByType } from '@/lib/api';
 
 const labelKeys: Record<string, string> = {
@@ -74,8 +76,7 @@ export default function ChannelDetailsScreen() {
               <View style={styles.topRow}>
                 {media.slice(0, 3).map((item, index) => (
                   <Pressable key={item.id} style={styles.topCard} onPress={() => router.push(`/mediaDetails/${item.id}`)}>
-                    <MediaCover uri={item.thumbnail} isAudio={item.isAudio} style={styles.topImage} />
-                    <Text style={styles.rank}>{index + 1}</Text>
+                    <MediaListCover media={item} style={styles.topImage} /><MediaListProgress media={item} />
                     <Text style={styles.topTitle} numberOfLines={1}>{item.title}</Text>
                   </Pressable>
                 ))}
@@ -84,7 +85,7 @@ export default function ChannelDetailsScreen() {
               <SectionTitle title={t('latest')} action={t('viewAll')} onActionPress={() => router.push({ pathname: '/videos/recent', params: { type, title: t('latest') } })} />
               {media.slice(3, 9).map((item) => (
                 <Pressable key={item.id} style={styles.song} onPress={() => router.push(`/mediaDetails/${item.id}`)}>
-                  <MediaCover uri={item.thumbnail} isAudio={item.isAudio} style={styles.songImage} />
+                  <MediaListCover media={item} style={styles.songImage} /><MediaListProgress media={item} />
                   <View style={styles.songBody}>
                     <Text style={styles.songTitle}>{item.title}</Text>
                     <Text style={styles.songArtist}>{item.category || 'TALA+'}</Text>

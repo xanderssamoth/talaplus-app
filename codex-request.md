@@ -190,9 +190,32 @@ Sur le profil de l'utilisateur en cours :
 
 
 ============
-Après être connecté, voici les fenêtres et blocs qu'il faut modifier :
+Hormis le profil, voici les fenêtres et blocs qu'il faut modifier :
 ============
 
-Accueil principal :
--> La couverture de la bannière au dessus ne s'affiche pas. Il faut voir pourquoi.
--> Pour chaque bloc de post, 
+-> A l'accueil principal, la couverture de la bannière au dessus (Le média vidéo le plus récemment populaire) ne s'affiche pas.
+-> Quand on est sur la fenêtre d'une quelconque liste de médias ou autre, pour chaque bloc de média (design beau et ergonomique), il faut enlever la numérotation et ajouter :
+    ->> Un "+" pour ajouter à la watchlist de l'utilisateur en cours ;
+    ->> Une progressbar qui montre que l'utilisateur a déjà suivi une partie de la vidéo/de l'audio ou non (comme YouTube le fait). En fait, chaque résultat JSON de média contient toujours une branche "progress" qui contient les sous-branches "watched_seconds" et "percentage" qui peuvent être utile. Et pendant la lecture sur le lecteur, c'est l'API "POST: https://admin.talaplus.tv/api/v1/media-progress" avec les données de BODY "watched_seconds", "percentage", "media_id" et "user_id" qui enregistre l'état de lecture chaque 5 secondes. ;
+    ->> Le nombre des vues, des lectures et des likes.
+-> Quand le média est une vidéo, le bouton est "Regarder", mais quand c'est un audio, le bouton est "Ecouter" ;
+-> Sur la fênetre des détails sur un média, quand on clique sur "Regarder" ou "Ecouter", le lecteur doit être scrollable comme sur TikTok et les Réels "Instagram/Facebook" et les données sont listées selon l'ordre dans la base des données (Quand je scrolle haut je passe à un autre média ; quand je scrolle bas, je reviens à ma vidéo). De ce fait, sur le lecteur :
+    ->> Quand le média un audio, le bouton pour agrandir n'est plus nécessaire ; et, à l'espace des images, tu mets juste la couverture ;
+    ->> Peu importe le type de média (audio ou vidéo), le bouton pour fermer le lecteur renvoie au détails vers le média dont la lecture est en cours (Par exemple : Même si j'étais dans les détails du média X et que j'avais cliqué sur "Regarder/Ecouter" pour ouvrir le lecteur, quand je scrolle sur le lecteur à la manière de TikTok et que je passe à la lecture du média Y, si je ferme le lecteur, la fenêtre des détails devient directement les détails du média Y). Plutôt que de clique sur le bouton pour fermer le lecteur, l'utilisateur peut aussi choisir de scroller à gauche, ça fera circuler les écrans comme sur TikTok pour enlever le lecteur et revenir aux détails sur le média en cours.
+
+⚠️ Quand l'utilisateur ouvre le lecteur pour la première fois (un nouveau membre), tu peux mettre une animation expliquant les mouvements, les boutons, etc. du lecteur (images de flèche, textes et animations, comme un véritable guide).
+
+-> Que ce soit pour la fenêtre des détails sur un média ou pour la fenêtre du lecteur, tu dois ajouter le bouton pour envoyer un cadeau qui fonctionne comme suit :
+    ->> Quand l'utilisateur clique dessus, un pop-up apparait, affichant la liste des cadeaux (beau design avec la photo de chaque cadeau). API Endpoint "GET: https://admin.talaplus.tv/api/v1/pricing/reason/gift_sent". Je t'ai joint le fichier JSON de la façon dont la liste des cadeaux apparait.
+    ->> Quand il clique sur un cadeau, c'est pour l'envoyer (API Endpoint "POST: https://admin.talaplus.tv/api/v1/media/{id}/gift"). Avec comme données de BODY à envoyer : 
+        ->>> "pricing_id" : l'ID du cadeau sur la liste ;
+        ->>> "quantity" : La quantité du cadeau (Exemple: 2 fleurs, 5 coeurs, ...). De ce fait, sur la liste des cadeaux, il faut, en dessous de la photo du cadeau, un petit compteur qui commence par 1, et l'utilisateur peut augmenter la quantité.
+
+
+
+============
+Concernant le lecteur :
+============
+
+Concernant le lecteur média, l'écran du lecteur change lorsqu'on glisse en haut ou en bas ou à côté ; mais à on ne voit pas le passage des écrans. Il faut que l'utilisateur voie que les écrans glissent vraiment comme sur un réel Instagram.
+Au lieu de mettre un bloc avec un "animation-loader", tu peux déjà mettre le début de l'autre vidéo qui commence à charger. Comme ça l'utilisateur, en voyant l'effet "drag" entre 2 écrans, peut, soit aller jusqu'à la fin de son glissement, soit revenir au média sur lequel il était.

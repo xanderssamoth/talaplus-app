@@ -7,8 +7,10 @@ import { useTranslation } from 'react-i18next';
 import EmptyState from '@/components/EmptyState';
 import LoadingState from '@/components/LoadingState';
 import PostMediaCarousel from '@/components/PostMediaCarousel';
+import MediaGiftButton from '@/components/MediaGiftButton';
 import ShareSheet from '@/components/ShareSheet';
 import MediaCover from '@/components/MediaCover';
+import MediaListCover from '@/components/MediaListCover';
 import LiveVerifiedMark from '@/components/LiveVerifiedMark';
 import { colors } from '@/constants/theme';
 import { addToWatchlist, ApiMedia, ApiMediaStats, ApiPost, createMediaComment, getMedia, getMediaChildren, getMediaComments, getMediaStats, getRelatedMedia, getUserWatchlist, isFollowingUser, likeComment, likeMedia, removeFromWatchlist, toggleSubscription } from '@/lib/api';
@@ -172,9 +174,10 @@ export default function MediaDetailsScreen() {
             {!!media.videoUrl && (
               <Pressable style={styles.watchButton} onPress={() => router.push(`/player/${media.id}`)}>
                 <FontAwesome name="play" size={14} color={colors.background} />
-                <Text style={styles.watchText}>{t('watch')}</Text>
+                <Text style={styles.watchText}>{t(media.isAudio ? 'listenMedia' : 'watch')}</Text>
               </Pressable>
             )}
+            <MediaGiftButton mediaId={media.id} />
           </View>
         </View>
 
@@ -295,7 +298,7 @@ function MediaRow({ media, compact }: { media: ApiMedia; compact?: boolean }) {
 
   return (
     <Pressable style={styles.mediaRow} onPress={() => router.push(`/mediaDetails/${media.id}`)}>
-      <MediaCover uri={media.thumbnail} isAudio={media.isAudio} style={styles.rowImage} />
+      <MediaListCover media={media} style={styles.rowImage} />
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle} numberOfLines={1}>{media.title}</Text>
         <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>
@@ -377,7 +380,7 @@ const styles = StyleSheet.create({
   emptyWrap: { padding: 16 },
   scrollContent: { paddingBottom: 30 },
   hero: { height: 280, backgroundColor: colors.panel },
-  heroImage: { opacity: 0.94 },
+  heroImage: { ...StyleSheet.absoluteFill, width: '100%', height: '100%', opacity: 0.94 },
   heroOverlay: { flex: 1, justifyContent: 'space-between', padding: 12, backgroundColor: 'rgba(0,0,0,0.24)' },
   back: { width: 42, height: 42, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(5,11,18,0.48)' },
   watchButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.text },

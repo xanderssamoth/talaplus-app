@@ -9,6 +9,8 @@ import LoadingState from '@/components/LoadingState';
 import PostMediaCarousel from '@/components/PostMediaCarousel';
 import { colors } from '@/constants/theme';
 import MediaCover from '@/components/MediaCover';
+import MediaListProgress from '@/components/MediaListProgress';
+import MediaListCover from '@/components/MediaListCover';
 import LiveVerifiedMark from '@/components/LiveVerifiedMark';
 import { ApiMedia, ApiPost, getMediaChildren, getMediaComments, getRelatedMedia, likeComment } from '@/lib/api';
 
@@ -94,10 +96,10 @@ export default function MediaMoreListScreen() {
 function MediaRow({ media }: { media: ApiMedia }) {
   return (
     <Pressable style={styles.mediaRow} onPress={() => router.push(`/mediaDetails/${media.id}`)}>
-      <MediaCover uri={media.thumbnail} isAudio={media.isAudio} style={styles.mediaImage} />
+      <MediaListCover media={media} style={styles.mediaImage} />
       <View style={styles.mediaBody}>
         <Text style={styles.mediaTitle} numberOfLines={2}>{media.title}</Text>
-        <Text style={styles.mediaMeta}>{media.type}</Text>
+        <MediaListProgress media={media} />
       </View>
     </Pressable>
   );

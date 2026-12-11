@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Animated, BackHandler, PanResponder, GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, FontAwesome } from '@expo/vector-icons';
@@ -9,13 +9,87 @@ import EmptyState from '@/components/EmptyState';
 import LoadingState from '@/components/LoadingState';
 import { colors } from '@/constants/theme';
 import ShareSheet from '@/components/ShareSheet';
+import * as SecureStore from 'expo-secure-store';
+import { getCurrentUser } from '@/lib/session';
+import MediaGiftButton from '@/components/MediaGiftButton';
 import MediaCover from '@/components/MediaCover';
 import LiveVerifiedMark from '@/components/LiveVerifiedMark';
-import { addToWatchlist, ApiMedia, getMedia, getUserWatchlist, likeMedia, removeFromWatchlist, saveMediaProgress } from '@/lib/api';
+import { addToWatchlist, ApiMedia, getMedia, getPlaybackFeed, getUserWatchlist, likeMedia, removeFromWatchlist, saveMediaProgress } from '@/lib/api';
 
 export default function PlayerScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <PlaybackFeed key={id} initialId={id} />;
+}
+
+function PlaybackFeed({ initialId }: { initialId: string }) {
   const { t } = useTranslation();
-  const params = useLocalSearchParams<{ id: string }>();
+  const [id, setId] = useState(initialId);
+  const [guide, setGuide] = useState(false);
+  const catalog = useRef({ ids: [] as string[], page: 0, lastPage: 1, busy: false });
+  const offset = useRef(new Animated.Value(0)).current;
+  const guideOffset = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!guide) return;
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(guideOffset, { toValue: -12, duration: 550, useNativeDriver: true }),
+      Animated.timing(guideOffset, { toValue: 12, duration: 900, useNativeDriver: true }),
+    ]));
+    animation.start();
+    return () => animation.stop();
+  }, [guide, guideOffset]);
+  const guideKey = `talaplus.player-guide.${encodeURIComponent(getCurrentUser().id).replace(/%/g, '_')}`;
+  useEffect(() => {
+    let active = true;
+    SecureStore.getItemAsync(guideKey).then(value => { if (active && !value) setGuide(true); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [guideKey]);
+  const close = () => router.dismissTo(`/mediaDetails/${id}`);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
+    return () => subscription.remove();
+  }, [id]);
+  const move = async (direction: number) => {
+    const feed = catalog.current;
+    if (feed.busy) return;
+    feed.busy = true;
+    try {
+      let index = feed.ids.indexOf(id);
+      while ((index === -1 || index + direction >= feed.ids.length) && feed.page < feed.lastPage) {
+        const result = await getPlaybackFeed(feed.page + 1);
+        feed.page++;
+        feed.lastPage = result.lastPage;
+        feed.ids = [...new Set([...feed.ids, ...result.items.map(item => item.id)])];
+        index = feed.ids.indexOf(id);
+      }
+      const next = index < 0 ? undefined : feed.ids[index + direction];
+      if (next) {
+        offset.setValue(direction * 65);
+        setId(next);
+        Animated.timing(offset, { toValue: 0, duration: 210, useNativeDriver: true }).start();
+      }
+    } catch { Alert.alert(t('requestFailed')); }
+    finally { feed.busy = false; }
+  };
+  const gestures = PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) =>
+      Math.abs(g.dy) > Math.max(16, Math.abs(g.dx) * 1.25) ||
+      -g.dx > Math.max(22, Math.abs(g.dy) * 1.25),
+    onPanResponderRelease: (_, g) => {
+      if (g.dx < -65 && Math.abs(g.dx) > Math.abs(g.dy)) close();
+      else if (Math.abs(g.dy) > 55 && Math.abs(g.dy) > Math.abs(g.dx)) void move(g.dy < 0 ? 1 : -1);
+    },
+  });
+  return <View style={{ flex: 1 }} {...gestures.panHandlers}>
+    <Animated.View style={{ flex: 1, transform: [{ translateY: offset }] }}><Playback key={id} id={id} onClose={close} /></Animated.View>
+    {guide && <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: '#000d', justifyContent: 'center', alignItems: 'center', padding: 32, gap: 18 }]} onPress={() => {
+      setGuide(false);
+      SecureStore.setItemAsync(guideKey, '1').catch(() => undefined);
+    }}><Animated.View style={{ transform: [{ translateY: guideOffset }] }}><Feather name="move" size={42} color="white" /></Animated.View><Text style={{ color: 'white', fontSize: 18, textAlign: 'center' }}>{t('mediaSwipeGuide')}</Text><Text style={{ color: 'white' }}>{t('ok')}</Text></Pressable>}
+  </View>;
+}
+
+function Playback({ id, onClose }: { id: string; onClose: () => void }) {
+  const { t } = useTranslation();
   const [media, setMedia] = useState<ApiMedia | null>(null);
   const [loading, setLoading] = useState(true);
   const [centerIcon, setCenterIcon] = useState<'play' | 'pause' | null>(null);
@@ -32,10 +106,10 @@ export default function PlayerScreen() {
   const videoViewRef = useRef<VideoView>(null);
 
   useEffect(() => {
-    if (!params.id) return;
+    if (!id) return;
 
     setLoading(true);
-    getMedia(params.id)
+    getMedia(id)
       .then(async (nextMedia) => {
         const watchlist = await getUserWatchlist().catch(() => ({ items: [] }));
         setMedia(nextMedia);
@@ -44,13 +118,14 @@ export default function PlayerScreen() {
       })
       .catch(() => setMedia(null))
       .finally(() => setLoading(false));
-  }, [params.id]);
+  }, [id]);
 
   const videoSource = media?.videoUrl || '';
   const player = useVideoPlayer(videoSource, (videoPlayer) => {
     videoPlayer.loop = false;
     videoPlayer.volume = 1;
     if (videoSource) {
+      if ((media?.percentage ?? 0) < 100) videoPlayer.currentTime = media?.watchedSeconds ?? 0;
       videoPlayer.play();
     }
   });
@@ -66,18 +141,20 @@ export default function PlayerScreen() {
   useEffect(() => {
     if (!duration || currentTime < duration - 0.35) return;
 
+    if (media) void saveMediaProgress(media.id, 100, duration).catch(() => undefined);
     player.pause();
     player.currentTime = 0;
     setCurrentTime(0);
     setCenterIcon(null);
-  }, [currentTime, duration, player]);
+  }, [currentTime, duration, media, player]);
 
   useEffect(() => {
     if (!media?.id || !duration) return;
 
     const timer = setInterval(() => {
       const percentage = duration ? ((player.currentTime || 0) / duration) * 100 : 0;
-      saveMediaProgress(media.id, percentage).catch(() => undefined);
+      if (!player.playing) return;
+      saveMediaProgress(media.id, percentage, player.currentTime).catch(() => undefined);
     }, 5000);
 
     return () => clearInterval(timer);
@@ -146,15 +223,15 @@ export default function PlayerScreen() {
   };
 
   if (loading) {
-    return <SafeAreaView style={styles.container}><Pressable style={styles.loadingBack} onPress={() => router.back()}><Feather name="arrow-left" size={24} color={colors.text}/></Pressable><View style={styles.emptyWrap}><LoadingState /></View></SafeAreaView>;
+    return <SafeAreaView style={styles.container}><Pressable style={styles.loadingBack} onPress={onClose}><Feather name="arrow-left" size={24} color={colors.text}/></Pressable><View style={styles.emptyWrap}><LoadingState /></View></SafeAreaView>;
   }
 
   if (!media || !videoSource) {
-    return <SafeAreaView style={styles.container}><Pressable style={styles.loadingBack} onPress={() => router.back()}><Feather name="arrow-left" size={24} color={colors.text}/></Pressable><View style={styles.emptyWrap}><EmptyState title={t('videoUnavailableTitle')} body={t('videoUnavailableBody')} /></View></SafeAreaView>;
+    return <SafeAreaView style={styles.container}><Pressable style={styles.loadingBack} onPress={onClose}><Feather name="arrow-left" size={24} color={colors.text}/></Pressable><View style={styles.emptyWrap}><EmptyState title={t('videoUnavailableTitle')} body={t('videoUnavailableBody')} /></View></SafeAreaView>;
   }
 
   if (media.isAudio) {
-    return <AudioPlayer media={media} player={player} duration={duration} currentTime={currentTime} progress={progress} progressWidth={progressWidth} setProgressWidth={setProgressWidth} onSeek={seekFromEvent} onBack={() => router.back()} />;
+    return <AudioPlayer media={media} player={player} duration={duration} currentTime={currentTime} progress={progress} progressWidth={progressWidth} setProgressWidth={setProgressWidth} onSeek={seekFromEvent} onBack={onClose} />;
   }
 
   return (
@@ -171,7 +248,7 @@ export default function PlayerScreen() {
         <Pressable style={StyleSheet.absoluteFill} onPress={togglePlayback} />
 
         <View style={styles.topOverlay}>
-          <Pressable style={styles.roundButton} onPress={() => router.back()}>
+          <Pressable style={styles.roundButton} onPress={onClose}>
             <Feather name="x" size={24} color={colors.text} />
           </Pressable>
           <View style={styles.topControls}>
@@ -201,6 +278,7 @@ export default function PlayerScreen() {
         )}
 
         <View style={styles.sideActions}>
+          <MediaGiftButton mediaId={media.id} />
           <PlayerIcon active={liked} filled={liked ? 'heart' : 'heart-o'} outline="heart-o" onPress={toggleLike} />
           <Pressable style={styles.iconButton} onPress={() => setShareVisible(true)}>
             <Feather name="share-2" size={20} color={colors.text} />
@@ -248,6 +326,7 @@ function AudioPlayer({ media, player, duration, currentTime, progress, progressW
   const skip = (seconds: number) => { player.currentTime = Math.max(0, Math.min(duration, player.currentTime + seconds)); };
   return <SafeAreaView style={styles.audioContainer}>
     <VideoView player={player} style={styles.hiddenAudio} nativeControls={false} />
+    <View style={{ position: 'absolute', right: 16, top: 50, zIndex: 2 }}><MediaGiftButton mediaId={media.id} /></View>
     <View style={styles.audioHeader}><Pressable onPress={onBack}><Feather name="arrow-left" size={24} color={colors.text} /></Pressable><Text style={styles.audioHeaderTitle}>{t('audioPlayer')}</Text><Feather name="more-vertical" size={24} color={colors.text} /></View>
     <View style={styles.audioContent}>
       <Text style={styles.audioTitle} numberOfLines={2}>{media.title}</Text><Text style={styles.audioAuthor}>{media.author || media.username || 'TALA+'}</Text>
