@@ -4,6 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
+import LoadingState from '@/components/LoadingState';
 import ProfileSummary from '@/components/ProfileSummary';
 import PostIdentity from '@/components/PostIdentity';
 import PostMediaCarousel from '@/components/PostMediaCarousel';
@@ -95,7 +96,7 @@ export default function UserProfileScreen() {
         {!postsBusy && !posts.length && <Text style={styles.message}>{postsError || t('noUserPosts')}</Text>}
         {postsBusy && <ActivityIndicator color={colors.primary} style={styles.loading}/>}
         {!postsBusy && postPage < lastPostPage && <Pressable style={styles.more} onPress={() => loadPosts(postPage + 1)}><Text style={styles.linkText}>{t('more')}</Text></Pressable>}
-      </> : <Text style={styles.message}>{error || t('loadingMedia')}</Text>}
+      </> : error ? <Text style={styles.message}>{error}</Text> : <LoadingState layout="profile" compact />}
     </ScrollView>
   </SafeAreaView>;
 }

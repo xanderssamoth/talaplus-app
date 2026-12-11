@@ -86,7 +86,7 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
 
   const settle = (target?: ApiMedia, exit = false) => {
     const value = axis.current === 'x' ? horizontal : offset;
-    const destination = exit ? -size.width : target ? (target.id === next?.id ? -size.height : size.height) : 0;
+    const destination = exit ? size.width : target ? (target.id === next?.id ? -size.height : size.height) : 0;
     axis.current = null;
     settling.current = true;
     Animated.timing(value, { toValue: destination, duration: 190, useNativeDriver: true }).start(({ finished }) => {
@@ -99,14 +99,16 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
     onMoveShouldSetPanResponderCapture: (_, g) =>
       !guide && !settling.current && size.height > 0 &&
       (Math.abs(g.dy) > Math.max(12, Math.abs(g.dx) * 1.25) ||
-      -g.dx > Math.max(20, Math.abs(g.dy) * 1.25)),
+      g.dx > Math.max(20, Math.abs(g.dy) * 1.25)),
     onPanResponderMove: (_, g) => {
       axis.current ??= Math.abs(g.dx) > Math.abs(g.dy) ? 'x' : 'y';
-      if (axis.current === 'x') horizontal.setValue(Math.max(-size.width, Math.min(0, g.dx)));
+      if (axis.current === 'x') {
+        horizontal.setValue(Math.max(0, Math.min(size.width, g.dx)));
+      }
       else offset.setValue(Math.max(next ? -size.height : 0, Math.min(previous ? size.height : 0, g.dy)));
     },
     onPanResponderRelease: (_, g) => {
-      if (axis.current === 'x') settle(undefined, -g.dx > size.width * 0.28 || (-g.dx > 35 && g.vx < -0.65));
+      if (axis.current === 'x') settle(undefined, g.dx > size.width * 0.28 || (g.dx > 35 && g.vx > 0.65));
       else {
         const commit = Math.abs(g.dy) > size.height * 0.23 || (Math.abs(g.dy) > 35 && g.dy * g.vy > 0 && Math.abs(g.vy) > 0.65);
         settle(commit ? (g.dy < 0 ? next : previous) : undefined);
@@ -117,8 +119,8 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
   });
   return <View style={{ flex: 1, overflow: 'hidden', backgroundColor: '#000' }}
     onLayout={event => setSize(event.nativeEvent.layout)} {...gestures.panHandlers}>
-    {size.width > 0 && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateX: Animated.add(horizontal, size.width) }] }]}>
-      <PlaybackPreview key={id} media={current} details />
+    {size.width > 0 && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, transform: [{ translateX: Animated.add(horizontal, -size.width) }] }]}>
+      <SafeAreaView style={{ flex: 1 }}><LoadingState layout="details" /></SafeAreaView>
     </Animated.View>}
     <Animated.View style={{ flex: 1, transform: [{ translateX: horizontal }, { translateY: offset }] }}>
       {previous && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: -size.height, height: size.height }}><PlaybackPreview key={previous.id} media={previous} /></View>}
@@ -281,7 +283,7 @@ function Playback({ id, initialMedia, onClose }: { id: string; initialMedia?: Ap
   };
 
   if (loading) {
-    return <SafeAreaView style={styles.container}><Pressable style={styles.loadingBack} onPress={onClose}><Feather name="arrow-left" size={24} color={colors.text}/></Pressable><View style={styles.emptyWrap}><LoadingState /></View></SafeAreaView>;
+    return <SafeAreaView style={styles.container}><Pressable style={styles.loadingBack} onPress={onClose}><Feather name="arrow-left" size={24} color={colors.text}/></Pressable><View style={styles.emptyWrap}><LoadingState layout="player" /></View></SafeAreaView>;
   }
 
   if (!media || !videoSource) {

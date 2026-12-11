@@ -214,8 +214,24 @@ Hormis le profil, voici les fenêtres et blocs qu'il faut modifier :
 
 
 ============
-Concernant le lecteur :
+Autres choses 1 :
 ============
 
 1️⃣ Concernant le lecteur média, l'écran du lecteur change lorsqu'on glisse en haut ou en bas ou à côté ; mais à on ne voit pas le passage des écrans. Il faut que l'utilisateur voie que les écrans glissent vraiment comme sur un réel Instagram.
-Au lieu de mettre un bloc avec un "animation-loader", tu peux déjà mettre le début de l'autre vidéo qui commence à charger. Comme ça l'utilisateur, en voyant l'effet "drag" entre 2 écrans, peut, soit aller jusqu'à la fin, soit revenir au média qu'il voit
+Au lieu de mettre un bloc avec un "animation-loader", tu peux déjà mettre le début de l'autre vidéo qui commence à charger. Comme ça l'utilisateur, en voyant l'effet "drag" entre 2 écrans, peut, soit aller jusqu'à la fin, soit revenir au média qu'il voit.
+
+============
+Autres choses 2 :
+============
+
+1️⃣ Le glissement des écrans fonctionne bien maintenant. Mais pour revenir à l'écran des détails sur le média, il faut glisser vers la gauche de l'écran, là où il y a l'icône pour fermer le lecteur (et la flèche retour pour d'autres écrans d'ailleurs).
+
+Et pendant que le glissement suit le doigt, sur l'écran des détails tu peux mettre un placeholder qui montre déjà la disposition des blocs, comme sur le réseau sociaux quand doit recharger une page.
+
+D'ailleurs, sur tous les écrans, plutôt qu'un petit bloc avec un loader (Chargement en cours...), il faut mettre des placeholders avec des blocs loading qui montrent déjà comment sera disposé l'écran.
+
+2️⃣ Quand tu affiches la liste des cadeaux :
+- Au-dessus de la liste, tu mets le nombre que l'utilisateur possède actuellement ;
+- Là où tu affiches "➖ 1 ➕" sur chaque cadeau, tu dois mettre une zone qui montre à l'utilisateur en cours combien de coins il est sur le point d'envoyer (Par exemple, pour "Couronne", il y a 500 coins. Quand l'utilisateur passe à "2", cette zone montrera la valeur de "2 x 500", soit 1000 coins) ;
+- Pour le bouton d'envoi du cadeau, tu peux mettre juste "Envoyer".
+

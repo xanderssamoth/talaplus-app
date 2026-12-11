@@ -876,6 +876,7 @@ export async function getMediaGifts() {
     return {
       id: pickNumber(item, ['id', 'pricing_id']),
       name: pickLocalizedString(item, ['pricing_name', 'name']),
+      coins: pickNumber(item, ['coins_amount']),
       assetNames: [item.pricing_name, item.name].flatMap(value => value && typeof value === 'object' ? Object.values(value) : [value]).filter((value): value is string => typeof value === 'string'),
     };
   }).filter(item => item.id > 0);

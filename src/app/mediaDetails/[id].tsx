@@ -145,7 +145,7 @@ export default function MediaDetailsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.emptyWrap}><LoadingState /></View>
+        <View style={styles.emptyWrap}><LoadingState layout="details" /></View>
       </SafeAreaView>
     );
   }

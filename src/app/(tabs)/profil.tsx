@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import AppHeader from '@/components/AppHeader';
 import { colors } from '@/constants/theme';
 import { getCurrentUser, signOut } from '@/lib/session';
+import LoadingState from '@/components/LoadingState';
 import ProfileSummary from '@/components/ProfileSummary';
 import { fetchCart, fetchFollowers, fetchProfile, fetchWatchlistCount, Profile, uploadAvatar } from '@/lib/profile-api';
 
@@ -22,6 +23,7 @@ export default function ProfileScreen() {
   const [error, setError] = useState('');
   const languageName = i18n.language === 'ln' ? 'Lingala' : i18n.language === 'en' ? 'English' : 'Francais';
   const load = useCallback(() => {
+    setError('');
     fetchProfile(user.id).then(setProfile).catch(e => setError(e instanceof Error ? e.message : t('requestFailed')));
     fetchFollowers(user.id).then(r => setFollowers(r.count)).catch(() => undefined);
     fetchWatchlistCount(user.id).then(setWatchlist).catch(() => undefined);
@@ -64,7 +66,7 @@ export default function ProfileScreen() {
     <SafeAreaView style={styles.container}>
       <AppHeader title={t('profile')} />
       <ScrollView contentContainerStyle={styles.content}>
-        {profile ? <ProfileSummary profile={profile} followers={followers} watchlist={watchlist} editable onAvatar={changeAvatar} onVerify={() => router.push('/profile/verify')}/> : <Text style={styles.languageValue}>{error || t('loadingMedia')}</Text>}
+        {profile ? <ProfileSummary profile={profile} followers={followers} watchlist={watchlist} editable onAvatar={changeAvatar} onVerify={() => router.push('/profile/verify')}/> : error ? <Pressable onPress={load}><Text style={styles.languageValue}>{error} · {t('retry')}</Text></Pressable> : <LoadingState layout="profile" />}
         {menu.map(([icon, label, route]) => (
           <Pressable key={label} style={styles.menuItem} onPress={() => router.push(route as never)}>
             <Feather name={icon as keyof typeof Feather.glyphMap} size={18} color={colors.text} />
