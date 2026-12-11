@@ -217,5 +217,5 @@ Hormis le profil, voici les fenêtres et blocs qu'il faut modifier :
 Concernant le lecteur :
 ============
 
-Concernant le lecteur média, l'écran du lecteur change lorsqu'on glisse en haut ou en bas ou à côté ; mais à on ne voit pas le passage des écrans. Il faut que l'utilisateur voie que les écrans glissent vraiment comme sur un réel Instagram.
-Au lieu de mettre un bloc avec un "animation-loader", tu peux déjà mettre le début de l'autre vidéo qui commence à charger. Comme ça l'utilisateur, en voyant l'effet "drag" entre 2 écrans, peut, soit aller jusqu'à la fin de son glissement, soit revenir au média sur lequel il était.
+1️⃣ Concernant le lecteur média, l'écran du lecteur change lorsqu'on glisse en haut ou en bas ou à côté ; mais à on ne voit pas le passage des écrans. Il faut que l'utilisateur voie que les écrans glissent vraiment comme sur un réel Instagram.
+Au lieu de mettre un bloc avec un "animation-loader", tu peux déjà mettre le début de l'autre vidéo qui commence à charger. Comme ça l'utilisateur, en voyant l'effet "drag" entre 2 écrans, peut, soit aller jusqu'à la fin, soit revenir au média qu'il voit

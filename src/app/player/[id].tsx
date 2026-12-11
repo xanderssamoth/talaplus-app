@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, BackHandler, PanResponder, GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,7 +25,12 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
   const { t } = useTranslation();
   const [id, setId] = useState(initialId);
   const [guide, setGuide] = useState(false);
-  const catalog = useRef({ ids: [] as string[], page: 0, lastPage: 1, busy: false });
+  const [items, setItems] = useState<ApiMedia[]>([]);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const catalog = useRef({ items: [] as ApiMedia[], page: 0, lastPage: 1 });
+  const settling = useRef(false);
+  const axis = useRef<'x' | 'y' | null>(null);
+  const horizontal = useRef(new Animated.Value(0)).current;
   const offset = useRef(new Animated.Value(0)).current;
   const guideOffset = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -48,39 +53,78 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
     return () => subscription.remove();
   }, [id]);
-  const move = async (direction: number) => {
-    const feed = catalog.current;
-    if (feed.busy) return;
-    feed.busy = true;
-    try {
-      let index = feed.ids.indexOf(id);
-      while ((index === -1 || index + direction >= feed.ids.length) && feed.page < feed.lastPage) {
+  const index = items.findIndex(item => item.id === id);
+  const current = items[index];
+  const previous = items[index - 1];
+  const next = index >= 0 ? items[index + 1] : undefined;
+
+  useEffect(() => {
+    let active = true;
+    const preload = async () => {
+      const feed = catalog.current;
+      while (active && feed.page < feed.lastPage && (!feed.items.some(item => item.id === id) || feed.items.at(-1)?.id === id)) {
         const result = await getPlaybackFeed(feed.page + 1);
+        if (!active) return;
         feed.page++;
-        feed.lastPage = result.lastPage;
-        feed.ids = [...new Set([...feed.ids, ...result.items.map(item => item.id)])];
-        index = feed.ids.indexOf(id);
+        feed.lastPage = result.items.length ? result.lastPage : feed.page;
+        const known = new Set(feed.items.map(item => item.id));
+        feed.items = [...feed.items, ...result.items.filter(item => !known.has(item.id))];
+        setItems(feed.items);
+        const position = feed.items.findIndex(item => item.id === id);
+        if (position >= 0 && position + 1 < feed.items.length) break;
       }
-      const next = index < 0 ? undefined : feed.ids[index + direction];
-      if (next) {
-        offset.setValue(direction * 65);
-        setId(next);
-        Animated.timing(offset, { toValue: 0, duration: 210, useNativeDriver: true }).start();
-      }
-    } catch { Alert.alert(t('requestFailed')); }
-    finally { feed.busy = false; }
+    };
+    preload().catch(() => undefined);
+    return () => { active = false; };
+  }, [id]);
+
+  useLayoutEffect(() => {
+    offset.setValue(0);
+    horizontal.setValue(0);
+    settling.current = false;
+  }, [id, offset, horizontal]);
+
+  const settle = (target?: ApiMedia, exit = false) => {
+    const value = axis.current === 'x' ? horizontal : offset;
+    const destination = exit ? -size.width : target ? (target.id === next?.id ? -size.height : size.height) : 0;
+    axis.current = null;
+    settling.current = true;
+    Animated.timing(value, { toValue: destination, duration: 190, useNativeDriver: true }).start(({ finished }) => {
+      if (finished && exit) close();
+      else if (finished && target) setId(target.id);
+      else settling.current = false;
+    });
   };
   const gestures = PanResponder.create({
     onMoveShouldSetPanResponderCapture: (_, g) =>
-      Math.abs(g.dy) > Math.max(16, Math.abs(g.dx) * 1.25) ||
-      -g.dx > Math.max(22, Math.abs(g.dy) * 1.25),
-    onPanResponderRelease: (_, g) => {
-      if (g.dx < -65 && Math.abs(g.dx) > Math.abs(g.dy)) close();
-      else if (Math.abs(g.dy) > 55 && Math.abs(g.dy) > Math.abs(g.dx)) void move(g.dy < 0 ? 1 : -1);
+      !guide && !settling.current && size.height > 0 &&
+      (Math.abs(g.dy) > Math.max(12, Math.abs(g.dx) * 1.25) ||
+      -g.dx > Math.max(20, Math.abs(g.dy) * 1.25)),
+    onPanResponderMove: (_, g) => {
+      axis.current ??= Math.abs(g.dx) > Math.abs(g.dy) ? 'x' : 'y';
+      if (axis.current === 'x') horizontal.setValue(Math.max(-size.width, Math.min(0, g.dx)));
+      else offset.setValue(Math.max(next ? -size.height : 0, Math.min(previous ? size.height : 0, g.dy)));
     },
+    onPanResponderRelease: (_, g) => {
+      if (axis.current === 'x') settle(undefined, -g.dx > size.width * 0.28 || (-g.dx > 35 && g.vx < -0.65));
+      else {
+        const commit = Math.abs(g.dy) > size.height * 0.23 || (Math.abs(g.dy) > 35 && g.dy * g.vy > 0 && Math.abs(g.vy) > 0.65);
+        settle(commit ? (g.dy < 0 ? next : previous) : undefined);
+      }
+    },
+    onPanResponderTerminate: () => settle(),
+    onPanResponderTerminationRequest: () => false,
   });
-  return <View style={{ flex: 1 }} {...gestures.panHandlers}>
-    <Animated.View style={{ flex: 1, transform: [{ translateY: offset }] }}><Playback key={id} id={id} onClose={close} /></Animated.View>
+  return <View style={{ flex: 1, overflow: 'hidden', backgroundColor: '#000' }}
+    onLayout={event => setSize(event.nativeEvent.layout)} {...gestures.panHandlers}>
+    {size.width > 0 && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { transform: [{ translateX: Animated.add(horizontal, size.width) }] }]}>
+      <PlaybackPreview key={id} media={current} details />
+    </Animated.View>}
+    <Animated.View style={{ flex: 1, transform: [{ translateX: horizontal }, { translateY: offset }] }}>
+      {previous && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: -size.height, height: size.height }}><PlaybackPreview key={previous.id} media={previous} /></View>}
+      <Playback key={id} id={id} initialMedia={current} onClose={close} />
+      {next && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: size.height, height: size.height }}><PlaybackPreview key={next.id} media={next} /></View>}
+    </Animated.View>
     {guide && <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: '#000d', justifyContent: 'center', alignItems: 'center', padding: 32, gap: 18 }]} onPress={() => {
       setGuide(false);
       SecureStore.setItemAsync(guideKey, '1').catch(() => undefined);
@@ -88,10 +132,21 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
   </View>;
 }
 
-function Playback({ id, onClose }: { id: string; onClose: () => void }) {
+function PlaybackPreview({ media, details = false }: { media?: ApiMedia; details?: boolean }) {
+  const player = useVideoPlayer(!details && !media?.isAudio ? media?.videoUrl || null : null);
+  const [firstFrame, setFirstFrame] = useState(false);
+  return <View style={{ flex: 1, backgroundColor: '#000', overflow: 'hidden' }}>
+    {!details && !!media?.videoUrl && !media.isAudio && <VideoView style={StyleSheet.absoluteFill} player={player} surfaceType="textureView" nativeControls={false} contentFit="contain" onFirstFrameRender={() => setFirstFrame(true)} />}
+    {!firstFrame && <MediaCover uri={media?.thumbnail} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />}
+    <Text style={{ position: 'absolute', bottom: 40, left: 20, right: 20, color: 'white', fontSize: 20, fontWeight: '700' }}>{media?.title}</Text>
+  </View>;
+}
+
+function Playback({ id, initialMedia, onClose }: { id: string; initialMedia?: ApiMedia; onClose: () => void }) {
   const { t } = useTranslation();
-  const [media, setMedia] = useState<ApiMedia | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [media, setMedia] = useState<ApiMedia | null>(initialMedia ?? null);
+  const [loading, setLoading] = useState(!initialMedia);
+  const [frameSource, setFrameSource] = useState('');
   const [centerIcon, setCenterIcon] = useState<'play' | 'pause' | null>(null);
   const [volume, setVolume] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
@@ -108,16 +163,19 @@ function Playback({ id, onClose }: { id: string; onClose: () => void }) {
   useEffect(() => {
     if (!id) return;
 
-    setLoading(true);
+    let active = true;
     getMedia(id)
       .then(async (nextMedia) => {
-        const watchlist = await getUserWatchlist().catch(() => ({ items: [] }));
+        if (!active) return;
         setMedia(nextMedia);
+        setLoading(false);
+        const watchlist = await getUserWatchlist().catch(() => ({ items: [] }));
+        if (!active) return;
         setLiked(Boolean(nextMedia.isLiked));
         setWatchlisted(Boolean(nextMedia.isInWatchlist || watchlist.items.some((item) => item.id === nextMedia.id)));
       })
-      .catch(() => setMedia(null))
-      .finally(() => setLoading(false));
+      .catch(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [id]);
 
   const videoSource = media?.videoUrl || '';
@@ -244,7 +302,10 @@ function Playback({ id, onClose }: { id: string; onClose: () => void }) {
           fullscreenOptions={{ enable: true, orientation: 'landscape', autoExitOnRotate: true }}
           nativeControls={false}
           contentFit="contain"
+          surfaceType="textureView"
+          onFirstFrameRender={() => setFrameSource(videoSource)}
         />
+        {frameSource !== videoSource && <MediaCover uri={media.thumbnail} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />}
         <Pressable style={StyleSheet.absoluteFill} onPress={togglePlayback} />
 
         <View style={styles.topOverlay}>
