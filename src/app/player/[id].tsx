@@ -55,6 +55,8 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
   }, [id]);
   const index = items.findIndex(item => item.id === id);
   const current = items[index];
+  const [publisher, setPublisher] = useState<{ media: string; user?: string }>();
+  const owner = current?.userId || (publisher?.media === id ? publisher.user : undefined);
   const previous = items[index - 1];
   const next = index >= 0 ? items[index + 1] : undefined;
 
@@ -84,13 +86,14 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
     settling.current = false;
   }, [id, offset, horizontal]);
 
-  const settle = (target?: ApiMedia, exit = false) => {
+  const settle = (target?: ApiMedia, exit: -1 | 0 | 1 = 0) => {
     const value = axis.current === 'x' ? horizontal : offset;
-    const destination = exit ? size.width : target ? (target.id === next?.id ? -size.height : size.height) : 0;
+    const destination = exit ? exit * size.width : target ? (target.id === next?.id ? -size.height : size.height) : 0;
     axis.current = null;
     settling.current = true;
     Animated.timing(value, { toValue: destination, duration: 190, useNativeDriver: true }).start(({ finished }) => {
-      if (finished && exit) close();
+      if (finished && exit === 1) close();
+      else if (finished && exit === -1 && owner) router.replace({ pathname: '/user/[id]', params: { id: owner } });
       else if (finished && target) setId(target.id);
       else settling.current = false;
     });
@@ -99,16 +102,16 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
     onMoveShouldSetPanResponderCapture: (_, g) =>
       !guide && !settling.current && size.height > 0 &&
       (Math.abs(g.dy) > Math.max(12, Math.abs(g.dx) * 1.25) ||
-      g.dx > Math.max(20, Math.abs(g.dy) * 1.25)),
+      (owner ? Math.abs(g.dx) : g.dx) > Math.max(20, Math.abs(g.dy) * 1.25)),
     onPanResponderMove: (_, g) => {
       axis.current ??= Math.abs(g.dx) > Math.abs(g.dy) ? 'x' : 'y';
       if (axis.current === 'x') {
-        horizontal.setValue(Math.max(0, Math.min(size.width, g.dx)));
+        horizontal.setValue(Math.max(owner ? -size.width : 0, Math.min(size.width, g.dx)));
       }
       else offset.setValue(Math.max(next ? -size.height : 0, Math.min(previous ? size.height : 0, g.dy)));
     },
     onPanResponderRelease: (_, g) => {
-      if (axis.current === 'x') settle(undefined, g.dx > size.width * 0.28 || (g.dx > 35 && g.vx > 0.65));
+      if (axis.current === 'x') settle(undefined, g.dx > size.width * 0.28 || (g.dx > 35 && g.vx > 0.65) ? 1 : owner && (-g.dx > size.width * 0.28 || (g.dx < -35 && g.vx < -0.65)) ? -1 : 0);
       else {
         const commit = Math.abs(g.dy) > size.height * 0.23 || (Math.abs(g.dy) > 35 && g.dy * g.vy > 0 && Math.abs(g.vy) > 0.65);
         settle(commit ? (g.dy < 0 ? next : previous) : undefined);
@@ -122,9 +125,10 @@ function PlaybackFeed({ initialId }: { initialId: string }) {
     {size.width > 0 && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, transform: [{ translateX: Animated.add(horizontal, -size.width) }] }]}>
       <SafeAreaView style={{ flex: 1 }}><LoadingState layout="details" /></SafeAreaView>
     </Animated.View>}
+    {!!owner && size.width > 0 && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.background, transform: [{ translateX: Animated.add(horizontal, size.width) }] }]}><SafeAreaView style={{ flex: 1 }}><LoadingState layout="profile" compact /></SafeAreaView></Animated.View>}
     <Animated.View style={{ flex: 1, transform: [{ translateX: horizontal }, { translateY: offset }] }}>
       {previous && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: -size.height, height: size.height }}><PlaybackPreview key={previous.id} media={previous} /></View>}
-      <Playback key={id} id={id} initialMedia={current} onClose={close} />
+      <Playback key={id} id={id} initialMedia={current} onClose={close} onPublisher={setPublisher} />
       {next && <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: size.height, height: size.height }}><PlaybackPreview key={next.id} media={next} /></View>}
     </Animated.View>
     {guide && <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: '#000d', justifyContent: 'center', alignItems: 'center', padding: 32, gap: 18 }]} onPress={() => {
@@ -144,7 +148,7 @@ function PlaybackPreview({ media, details = false }: { media?: ApiMedia; details
   </View>;
 }
 
-function Playback({ id, initialMedia, onClose }: { id: string; initialMedia?: ApiMedia; onClose: () => void }) {
+function Playback({ id, initialMedia, onClose, onPublisher }: { id: string; initialMedia?: ApiMedia; onClose: () => void; onPublisher: (value: { media: string; user?: string }) => void }) {
   const { t } = useTranslation();
   const [media, setMedia] = useState<ApiMedia | null>(initialMedia ?? null);
   const [loading, setLoading] = useState(!initialMedia);
@@ -170,6 +174,7 @@ function Playback({ id, initialMedia, onClose }: { id: string; initialMedia?: Ap
       .then(async (nextMedia) => {
         if (!active) return;
         setMedia(nextMedia);
+        onPublisher({ media: id, user: nextMedia.userId });
         setLoading(false);
         const watchlist = await getUserWatchlist().catch(() => ({ items: [] }));
         if (!active) return;
@@ -183,6 +188,7 @@ function Playback({ id, initialMedia, onClose }: { id: string; initialMedia?: Ap
   const videoSource = media?.videoUrl || '';
   const player = useVideoPlayer(videoSource, (videoPlayer) => {
     videoPlayer.loop = false;
+    videoPlayer.bufferOptions = { minBufferForPlayback: 1, preferredForwardBufferDuration: 12, waitsToMinimizeStalling: false };
     videoPlayer.volume = 1;
     if (videoSource) {
       if ((media?.percentage ?? 0) < 100) videoPlayer.currentTime = media?.watchedSeconds ?? 0;

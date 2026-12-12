@@ -235,3 +235,22 @@ D'ailleurs, sur tous les écrans, plutôt qu'un petit bloc avec un loader (Charg
 - Là où tu affiches "➖ 1 ➕" sur chaque cadeau, tu dois mettre une zone qui montre à l'utilisateur en cours combien de coins il est sur le point d'envoyer (Par exemple, pour "Couronne", il y a 500 coins. Quand l'utilisateur passe à "2", cette zone montrera la valeur de "2 x 500", soit 1000 coins) ;
 - Pour le bouton d'envoi du cadeau, tu peux mettre juste "Envoyer".
 
+============
+Autres choses 3 :
+============
+
+1️⃣ Concernant le lecteur, nous avons :
+- Glisser en haut : Aller au média suivant ;
+- Glisser en bas : Revenir au média précédent ;
+- Glisser à droite : Voir l'écran des détails du média en lecture.
+
+Tu peux ajouter "Glisser à gauche" pour voir le profil de l'utilisateur propriétaire du média (medias.user_id).
+
+2️⃣ Plus la vidéo pèse ou est longue, c'est comme si en cliquant sur "Play", ça met du temps pour démarrer la lecture. Si ça vient du mécanisme que tu peux gérer depuis le client et non le serveur, tu peux faire en sorte la vidéo charge petit-à-petit quand on clique sur "Play", comme sur la plupart des plateformes médiatiques (TikTok, YouTube, etc.). Pour info, les vidéos viennent de AWS S3 et utilisent le cdn AWS CloudFront.
+
+3️⃣ Dans l'écran de messagerie,
+- ⭕ Le bouton des émojis (doit ouvrir un pop-up avec 3 onglets : Un pour les émojis, un autre pour les GIFs et un dernier pour les stickers. L'API pour les émojis et déjà là, on ajoutera le contenu pour GIFs et stickers juste après), ⭕ Le champ de texte, ⭕ Le bouton pour la note vocale et ⭕ Le bouton pour envoyer doivent être bien alignés horizontalement.
+- Quand le clavier apparait, le champ de texte doit être bien visible (sur mon Android, le clavier cache une partie) ;
+- Les messages ne se chargent pas (API endpoint "GET: https://admin.talaplus.tv/api/v1/message/conversation/users" pour l'utilisateur en cours "user_id" avec un autre utilisateur "addressee_user_id". Et API endpoint "GET: https://admin.talaplus.tv/api/v1/message/conversation/group" pour l'utilisateur en cours "user_id" et un groupe "group_id").
+- Quand l'utilisateur envoie un message (API endpoint à voir la documentation sur "https://admin.talaplus.tv/docs/api#/operations/message.store"), en plus de l'API d'envoi, tu peux créer une base de données interne du téléphone (SQLite et/ou autre) qui est structuré selon l'API d'envoi des messages ou, si tu veux consulter les tables "messages" et "files" dans le shéma SQL du fichier "assets/talaplus.sql" et envoyer les messages vers les 2 directions (sur l'API et dans le téléphone). De ce fait, dès que tu charges les échanges de l'utilisateur en cours avec un autre utilisateur ou avec le groupe, tu t'assures que tout ce qu'il y a sur le téléphone et le même que ce qu'il y a sur le serveur (synchronisation). Pendant que la synchronisation se fait, mets un petit message, mais n'empêche pas l'utilisateur de voir les messages qu'il y avait déjà sur le téléphone, au cas où il voudrait déjà commencer à écrire un nouveau message.
+

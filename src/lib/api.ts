@@ -287,7 +287,7 @@ function pickImage(source: Record<string, unknown>) {
 }
 
 function pickVideo(source: Record<string, unknown>) {
-  const direct = pickString(source, ['video_url', 'videoUrl', 'media_url', 'url', 'file_url']);
+  const direct = pickString(source, ['hls_url', 'video_url', 'videoUrl', 'media_url', 'url', 'file_url']);
   if (direct) {
     return direct;
   }
@@ -820,7 +820,8 @@ function normalizeConversation(item: unknown): ApiConversation {
   const addresseeUser = pickObject(source, ['addressee_user', 'addresseeUser']) ?? pickObject(pickObject(source, ['last_message', 'lastMessage']) ?? {}, ['addressee_user', 'addresseeUser']);
   const user = pickObject(source, ['user']) ?? pickObject(pickObject(source, ['last_message', 'lastMessage']) ?? {}, ['user']);
   const group = pickObject(source, ['addressee_group', 'addresseeGroup']) ?? pickObject(pickObject(source, ['last_message', 'lastMessage']) ?? {}, ['addressee_group', 'addresseeGroup']);
-  const peer = kind === 'group' ? group : addresseeUser ?? user;
+  const otherUserId = lastMessage.userId === currentUserParam() ? lastMessage.addresseeUserId : lastMessage.userId;
+  const peer = kind === 'group' ? group : lastMessage.userId === currentUserParam() ? addresseeUser ?? user : user ?? addresseeUser;
 
   return {
     key,
@@ -828,7 +829,7 @@ function normalizeConversation(item: unknown): ApiConversation {
     title: kind === 'group' ? pickLocalizedString(peer ?? source, ['name', 'group_name', 'title'], 'Groupe') : userFullName(peer ?? source),
     subtitle: lastMessage.content,
     avatarUrl: pickImage(peer ?? source),
-    peerUserId: kind === 'user' ? key.replace('user:', '') : undefined,
+    peerUserId: kind === 'user' ? otherUserId || key.replace('user:', '') : undefined,
     groupId: kind === 'group' ? key.replace('group:', '') : undefined,
     unreadCount: pickNumber(source, ['unread_count', 'unreadCount']),
     time: lastMessage.createdAt,
@@ -1130,10 +1131,15 @@ export async function getConversationMessages(conversation: ApiConversation) {
   const path = conversation.kind === 'group'
     ? withQuery('/v1/message/conversation/group', { user_id: currentUserParam(), group_id: conversation.groupId })
     : withQuery('/v1/message/conversation/users', { user_id: currentUserParam(), addressee_user_id: conversation.peerUserId });
-  const response = await apiRequest<unknown>(path);
-  const data = response.data;
-  const source = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : null;
-  return asArray(source?.messages ?? data).map(normalizeMessage).reverse();
+  const messages = new Map<string, ApiMessage>();
+  for (let page = 1, lastPage = 1; page <= lastPage; page++) {
+    const response = await apiRequest<unknown>(`${path}&page=${page}`);
+    const data = response.data;
+    const source = pickObject({ data }, ['data']);
+    asArray(source?.messages ?? data).map(normalizeMessage).forEach(message => messages.set(message.id, message));
+    lastPage = response.lastPage ?? 1;
+  }
+  return [...messages.values()].reverse();
 }
 
 export type MessageRecipient = { id: string; kind: 'user' | 'group'; title: string; subtitle?: string; avatarUrl?: string };

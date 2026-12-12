@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Alert, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { File, Paths } from 'expo-file-system';
+import { Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, FontAwesome } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +15,7 @@ import { colors } from '@/constants/theme';
 import { ApiConversation, ApiMessage, ApiPost, getConversationMessages, getConversations, getNewsFeed, sendMessage } from '@/lib/api';
 import { useLocalSearchParams } from 'expo-router';
 import { getCurrentUser } from '@/lib/session';
+import { getEmojis } from '@/lib/emojis';
 
 type Tab = 'direct' | 'groups' | 'posts';
 
@@ -107,7 +109,7 @@ export default function CommunityScreen() {
         />
       )}
 
-      <ConversationModal conversation={activeConversation} onClose={() => setActiveConversation(null)} />
+      <ConversationModal key={activeConversation?.key ?? 'closed'} conversation={activeConversation} onClose={() => setActiveConversation(null)} />
     </SafeAreaView>
   );
 }
@@ -141,12 +143,50 @@ function ConversationModal({ conversation, onClose }: { conversation: ApiConvers
   const user = getCurrentUser();
   const [text, setText] = useState('');
   const [messages, setMessages] = useState<ApiMessage[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [picker, setPicker] = useState<'emoji' | 'GIF' | 'sticker' | null>(null);
+  const [emojis, setEmojis] = useState(quickEmojis);
+  useEffect(() => {
+    if (picker !== 'emoji' || emojis !== quickEmojis) return;
+    let active = true;
+    getEmojis().then(items => { if (active && items.length) setEmojis(items); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [picker, emojis]);
+  const sent = useRef<ApiMessage[]>([]);
+  const latest = useRef<ApiMessage[]>([]);
+  const cache = () => new File(Paths.document, `messages-${encodeURIComponent(user.id)}-${encodeURIComponent(conversation?.key ?? '')}.json`);
+  const persist = (items: ApiMessage[]) => {
+    if (Platform.OS !== 'web') try { cache().write(JSON.stringify(items.filter(item => !item.id.startsWith('pending:')))); } catch { /* Local storage is optional. */ }
+  };
 
   useEffect(() => {
-    setMessages(conversation?.lastMessage ? [conversation.lastMessage] : []);
-    setText('');
-    if (conversation) getConversationMessages(conversation).then(setMessages).catch(() => undefined);
-  }, [conversation]);
+    if (!conversation) return;
+    let active = true;
+    setSyncing(true);
+    setSyncError(false);
+    if (!retry) {
+      let initial = conversation.lastMessage ? [conversation.lastMessage] : [];
+      if (Platform.OS !== 'web') try {
+        const stored = JSON.parse(cache().textSync());
+        if (Array.isArray(stored)) initial = stored;
+      } catch { /* First opening or unavailable storage. */ }
+      latest.current = initial;
+      setMessages(initial);
+    }
+    getConversationMessages(conversation).then(server => {
+      if (!active) return;
+      const merged = new Map(server.map(item => [item.id, item]));
+      sent.current.forEach(item => { if (!merged.has(item.id)) merged.set(item.id, item); });
+      latest.current.filter(item => item.id.startsWith('pending:')).forEach(item => merged.set(item.id, item));
+      latest.current = [...merged.values()];
+      setMessages(latest.current);
+      persist(latest.current);
+    }).catch(() => { if (active) setSyncError(true); })
+      .finally(() => { if (active) setSyncing(false); });
+    return () => { active = false; };
+  }, [conversation, retry]);
 
   const send = async () => {
     const content = text.trim();
@@ -154,7 +194,7 @@ function ConversationModal({ conversation, onClose }: { conversation: ApiConvers
 
     setText('');
     const optimistic: ApiMessage = {
-      id: `${Date.now()}`,
+      id: `pending:${Date.now()}:${Math.random()}`,
       content,
       type: 'text',
       status: 'unread',
@@ -162,12 +202,19 @@ function ConversationModal({ conversation, onClose }: { conversation: ApiConvers
       addresseeUserId: conversation.peerUserId,
       addresseeGroupId: conversation.groupId,
     };
-    setMessages((items) => [...items, optimistic]);
+    latest.current = [...latest.current, optimistic];
+    setMessages(latest.current);
 
     try {
       const saved = await sendMessage({ content, addresseeUserId: conversation.peerUserId, addresseeGroupId: conversation.groupId });
-      setMessages((items) => items.map((item) => item.id === optimistic.id ? saved : item));
+      sent.current.push(saved);
+      latest.current = [...latest.current.filter(item => item.id !== optimistic.id && item.id !== saved.id), saved];
+      setMessages(latest.current);
+      persist(latest.current);
     } catch (error) {
+      latest.current = latest.current.filter(item => item.id !== optimistic.id);
+      setMessages(latest.current);
+      setText(value => value ? `${content}\n${value}` : content);
       Alert.alert(t('messages'), error instanceof Error ? error.message : t('loginFallbackError'));
     }
   };
@@ -185,7 +232,10 @@ function ConversationModal({ conversation, onClose }: { conversation: ApiConvers
             </View>
           </View>
 
+          {syncing ? <Text style={styles.time}>{t('chatSyncing')}</Text> : syncError ? <Pressable onPress={() => setRetry(value => value + 1)}><Text style={styles.time}>{t('requestFailed')} · {t('retry')}</Text></Pressable> : null}
           <FlatList
+            style={{ flex: 1 }}
+            keyboardShouldPersistTaps="handled"
             data={messages}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.messagesList}
@@ -200,9 +250,13 @@ function ConversationModal({ conversation, onClose }: { conversation: ApiConvers
             }}
           />
 
+          {picker && <View style={{ padding: 12, backgroundColor: colors.panel, gap: 10 }}>
+            <View style={styles.tabs}>{(['emoji', 'GIF', 'sticker'] as const).map(value => <TabButton key={value} label={value === 'GIF' ? 'GIF' : t(value === 'emoji' ? 'chatEmoji' : 'chatStickers')} active={picker === value} onPress={() => setPicker(value)} />)}</View>
+            {picker === 'emoji' ? <FlatList style={{ maxHeight: 185 }} keyboardShouldPersistTaps="handled" data={emojis} numColumns={8} keyExtractor={emoji => emoji} renderItem={({ item: emoji }) => <Pressable style={{ padding: 5 }} onPress={() => setText(value => value + emoji)}><Text style={{ fontSize: 25 }}>{emoji}</Text></Pressable>} /> : <Text style={styles.time}>{t('comingSoonTitle')}</Text>}
+          </View>}
           <View style={styles.composer}>
-            <Pressable onPress={() => setText((value) => `${value}${quickEmojis[0]}`)}><Feather name="smile" size={22} color={colors.text} /></Pressable>
-            <TextInput value={text} onChangeText={setText} placeholder={t('writeMessage')} placeholderTextColor={colors.muted} style={styles.input} multiline autoFocus />
+            <Pressable onPress={() => { Keyboard.dismiss(); setPicker(value => value ? null : 'emoji'); }}><Feather name="smile" size={22} color={colors.text} /></Pressable>
+            <TextInput value={text} onChangeText={setText} onFocus={() => setPicker(null)} placeholder={t('writeMessage')} placeholderTextColor={colors.muted} style={styles.input} multiline />
             <Pressable onPress={() => Alert.alert(t('comingSoonTitle'), t('voiceComingSoon'))}><Feather name="mic" size={21} color={colors.text} /></Pressable>
             <Pressable style={styles.send} onPress={send}><Feather name="send" size={17} color={colors.text} /></Pressable>
           </View>
@@ -258,7 +312,7 @@ const styles = StyleSheet.create({
   mineBubble: { alignSelf: 'flex-end', backgroundColor: colors.primary },
   messageText: { color: colors.text, lineHeight: 20 },
   readIcon: { alignSelf: 'flex-end', marginTop: 4 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 14, borderTopWidth: 1, borderTopColor: colors.border },
+  composer: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderTopWidth: 1, borderTopColor: colors.border },
   input: { flex: 1, minHeight: 44, maxHeight: 120, color: colors.text, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: colors.panel },
   send: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
   postCard: { borderRadius: 8, padding: 14, marginBottom: 12, backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border },
