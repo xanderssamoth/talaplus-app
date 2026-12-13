@@ -28,6 +28,8 @@
     "expo-video": "~58.0.14",
     "expo-video-thumbnails": "~58.0.3",
     "i18next": "^26.0.8",
+    "laravel-echo": "^2.6.3",
+    "pusher-js": "^8.6.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "^17.0.6",
